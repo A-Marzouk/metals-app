@@ -37,11 +37,19 @@ header h1{font-size:clamp(30px,6vw,48px)}
 button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
 button.pri{background:var(--teal);border-color:var(--teal);color:#fff}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:1px;background:var(--rule);border-bottom:1px solid var(--rule);margin:0 -16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:1px;background:var(--rule);border-bottom:1px solid var(--rule);margin:0 -16px}
 .figs div{background:var(--bg);padding:18px 16px}
 .figs span{display:block;font-size:13px;color:var(--mute)}
 .figs b{display:block;font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
 .figs em{font-style:normal;font-size:14px;font-variant-numeric:tabular-nums}
+.hero{font-variant-numeric:tabular-nums;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,.18)}
+.hero span{display:block;font-size:14px;opacity:.85}
+.hero b{display:block;font-size:clamp(44px,11vw,64px);font-weight:600;line-height:1.05;margin:2px 0 6px}
+.hero .gl{font-size:18px;font-weight:600}
+.hero .gl.up{color:#7ee2a8}.hero .gl.down{color:#ff9b8f}
+.hero .pd{font-size:14px;opacity:.85;margin-top:2px}
+.card.fund{border-top-color:var(--teal)}
+.card h3 .nm{font-weight:400;color:var(--mute);font-size:14px}
 .up{color:var(--up)}.down{color:var(--down)}
 .grid2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px}
 @media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
@@ -71,9 +79,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .card svg{width:100%;height:84px;display:block}
 .card .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
 .card .foot button{min-height:36px;padding:0 12px;font-size:13px}
-.totals{margin-top:14px;padding:14px 16px;border:1px solid var(--rule);border-radius:12px;display:flex;flex-wrap:wrap;gap:8px 28px;font-variant-numeric:tabular-nums}
-.totals span{color:var(--mute);font-size:13px;display:block}
-.totals b{font-size:18px}
 dialog{border:1px solid var(--rule);border-radius:12px;background:var(--bg);color:var(--ink);max-width:min(520px,94vw);width:100%;padding:20px}
 dialog::backdrop{background:rgba(0,0,0,.45)}
 form.f{display:grid;gap:12px}
@@ -89,6 +94,7 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
 <body>
 <header><div class="in">
  <h1>My metals</h1>
+ <div class="hero" id="hero" hidden></div>
  <div class="spot" id="spot"><div><span>Gold, CAD per oz</span><b>…</b></div><div><span>Silver, CAD per oz</span><b>…</b></div></div>
  <div class="stamp" id="stamp">Loading live prices…</div>
 </div></header>
@@ -118,7 +124,8 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
   <button id="set" type="button">Assumptions</button>
  </div>
  <div class="cards" id="cards"></div>
- <div class="totals" id="totals" hidden></div>
+ <h2 id="fundsH" hidden>Stocks &amp; funds</h2>
+ <div class="cards" id="funds"></div>
  <div class="empty" id="empty" hidden>
   <b>No purchases yet.</b> Add one, or put a <b>holdings.json</b> file next to the app.
  </div>
@@ -213,7 +220,8 @@ function priceOn(ser, date) {  // last close on or before date
   while (lo <= hi) { const mid = (lo + hi) >> 1; if (ser[mid].d <= date) { ans = ser[mid]; lo = mid + 1; } else hi = mid - 1; }
   return ans || ser[0];
 }
-const val = (it, p) => it.grams * it.qty / OZT * (it.metal === 'gold' ? p.g : p.s) * sellPct(it.metal);
+const isFund = it => it.kind === 'fund';
+const val = (it, p) => it.grams * it.qty / OZT * (it.metal === 'gold' ? p.g : p.s) * (isFund(it) ? 1 : sellPct(it.metal));
 
 function render() {
   const ser = series();
@@ -231,29 +239,38 @@ function render() {
   const now = px ? {g: px.g, s: px.s} : (ser.length ? ser[ser.length - 1] : null);
   const rows = items.map(it => {
     const g = it.grams * it.qty;
-    const worth = now ? val(it, now) : 0, buy = now ? g / OZT * (it.metal === 'gold' ? now.g : now.s) * (1 + prem(it.metal, it.grams)) : 0;
+    const worth = now ? val(it, now) : 0, buy = now ? g / OZT * (it.metal === 'gold' ? now.g : now.s) * (1 + (isFund(it) ? 0 : prem(it.metal, it.grams))) : 0;
     const path = ser.filter(x => x.d >= it.date).map(x => ({d: x.d, v: val(it, x)}));
     const start = ser.length ? val(it, priceOn(ser, it.date)) : null;
     if (start != null && (!path.length || path[0].d > it.date)) path.unshift({d: it.date, v: start});
     const vs = path.map(p => p.v);
     return {...it, g, worth, buy, gain: it.gift ? 0 : worth - it.paid, path, hi: Math.max(...vs, 0), lo: Math.min(...vs, Infinity)};
   });
-  const T = {paid: 0, worth: 0, buy: 0, gG: 0, gS: 0, gift: 0, nGift: 0};
-  for (const r of rows) { if (r.gift) { T.gift += r.worth; T.nGift++; } else { T.paid += r.paid; T.worth += r.worth; T.buy += r.buy; } if (r.metal === 'gold') T.gG += r.g; else T.gS += r.g; }
+  const T = {paid: 0, worth: 0, buy: 0, gG: 0, gS: 0, gift: 0, nGift: 0, fund: 0, fundPaid: 0, nFund: 0};
+  for (const r of rows) {
+    if (r.gift) { T.gift += r.worth; T.nGift++; } else { T.paid += r.paid; T.worth += r.worth; T.buy += r.buy; }
+    if (isFund(r)) { T.fund += r.worth; T.fundPaid += r.paid; T.nFund++; } else if (r.metal === 'gold') T.gG += r.g; else T.gS += r.g;
+  }
+  const own = T.worth + T.gift;
   const gain = T.worth - T.paid;
+  const gcls = gain >= 0 ? 'up' : 'down';
+  $('#hero').hidden = !has;
+  $('#hero').innerHTML = has ? `<span>Everything you own</span><b>${now ? cad0(own) : '…'}</b>
+      <div class="gl ${gcls}">${now ? `${gain >= 0 ? '▲' : '▼'} ${cad0(Math.abs(gain))} (${pct(gain / (T.paid || 1) * 100)})` : '…'}</div>
+      <div class="pd">You paid ${cad0(T.paid)}${T.nGift ? ` · gifts worth ${cad0(T.gift)}` : ''}</div>` : '';
   $('#figs').innerHTML = has ? [
-    ['You paid', cad0(T.paid), `${items.length - T.nGift} purchases`],
-    ['Worth today', now ? cad0(T.worth) : '…', now ? `<span class="${gain >= 0 ? 'up' : 'down'}">${sgn(gain)}${cad0(Math.abs(gain))} (${pct(gain / (T.paid || 1) * 100)})</span>` : ''],
-    ['Buy it all again today', now ? cad0(T.buy) : '…', 'at today’s retail prices'],
+    ['Bars & coins', now ? cad0(T.worth - T.fund) : '…', `${items.length - T.nGift - T.nFund} purchases, paid ${cad0(T.paid - T.fundPaid)}`],
+    ...(T.nFund ? [['Stocks & funds', now ? cad0(T.fund) : '…', `paid ${cad0(T.fundPaid)}`]] : []),
     ...(T.nGift ? [['Gifts', now ? cad0(T.gift) : '…', `${T.nGift} piece${T.nGift > 1 ? 's' : ''}, not in your gain`]] : []),
-    ['Gold', `${T.gG.toFixed(1)} g`, `${(T.gG / OZT).toFixed(3)} oz`],
+    ['Gold', `${T.gG.toFixed(1)} g`, `${(T.gG / OZT).toFixed(3)} oz in your hands`],
     ['Silver', `${(T.gS / OZT).toFixed(1)} oz`, `${T.gS.toFixed(0)} g`],
+    ['Buy it all again today', now ? cad0(T.buy) : '…', 'at today’s retail prices'],
   ].map(([a, b, c]) => `<div><span>${a}</span><b>${b}</b><em>${c}</em></div>`).join('') : '';
 
   // cards
   const order = $('#sort').value;
   const sorted = rows.slice().sort((a, b) => order === 'old' ? a.date.localeCompare(b.date) : order === 'gain' ? b.gain - a.gain : order === 'loss' ? a.gain - b.gain : b.date.localeCompare(a.date));
-  $('#cards').innerHTML = sorted.map(r => {
+  $('#cards').innerHTML = sorted.filter(r => !isFund(r)).map(r => {
     const gp = r.gain / (r.paid || 1) * 100, cls = r.gain >= 0 ? 'up' : 'down';
     return `<article class="card ${r.metal === 'silver' ? 'silver' : ''}${r.gift ? ' gift' : ''}">
       <h3>${esc(r.name)}${r.qty > 1 ? ' ×' + esc(r.qty) : ''}</h3>
@@ -269,8 +286,23 @@ function render() {
       <div class="foot"><span>${now ? `${r.gift ? '' : `<span class="${cls}">${pct(gp)}</span> · `}high ${cad0(r.hi)} · low ${cad0(r.lo)}` : ''}</span><button type="button" data-edit="${esc(r.id)}">Edit</button></div>
     </article>`;
   }).join('');
-  $('#totals').hidden = !has;
-  $('#totals').innerHTML = has ? `<div><span>Total paid</span><b>${cad(T.paid)}</b></div><div><span>Purchases worth today</span><b>${cad(T.worth)}</b></div><div><span>Gain</span><b class="${gain >= 0 ? 'up' : 'down'}">${cad(gain)}</b></div>${T.nGift ? `<div><span>Gifts worth today</span><b>${cad(T.gift)}</b></div><div><span>Everything you own</span><b>${cad(T.worth + T.gift)}</b></div>` : ''}` : '';
+  const funds = sorted.filter(isFund);
+  $('#fundsH').hidden = !funds.length;
+  $('#funds').innerHTML = funds.map(r => {
+    const gp = r.gain / (r.paid || 1) * 100, cls = r.gain >= 0 ? 'up' : 'down';
+    return `<article class="card fund">
+      <h3>${esc(r.symbol || '')} <span class="nm">${esc(r.name)}</span></h3>
+      <div class="meta">Bought ${esc(nice(r.date))}${r.account ? ' · ' + esc(r.account) : ''} · ${esc(r.units)} units @ ${cad(r.unitPrice)}</div>
+      <div class="nums">
+        <div><span>Paid</span><b>${cad(r.paid)}</b></div>
+        <div><span>Worth today</span><b>${now ? cad(r.worth) : '…'}</b></div>
+        <div><span>Gain</span><b class="${cls}">${now ? sgn(r.gain) + cad(Math.abs(r.gain)) : '…'}</b></div>
+      </div>
+      <div class="pg">≈ ${r.g.toFixed(2)} g of gold · about ${now ? cad(r.worth / r.units) : '…'} per unit today (estimated from the gold price)</div>
+      ${r.path.length > 1 ? `<svg data-spark="${esc(r.id)}" aria-label="Value of this holding since ${esc(r.date)}"></svg>` : '<div class="pg">The chart starts after the first trading day.</div>'}
+      <div class="foot"><span>${now ? `<span class="${cls}">${pct(gp)}</span> · high ${cad0(r.hi)} · low ${cad0(r.lo)}` : ''}</span></div>
+    </article>`;
+  }).join('');
   drawSparks(rows);
   overall = buildOverall(ser);
   drawChart();
@@ -357,7 +389,7 @@ function signals(rows, ser, T) {
   const out = [];
   const now = px || ser[ser.length - 1];
   if (!now) { $('#signals').innerHTML = '<li><b>Waiting for prices</b></li>'; return; }
-  const gold = rows.filter(r => r.metal === 'gold' && !r.gift);
+  const gold = rows.filter(r => r.metal === 'gold' && !r.gift && !isFund(r));
   if (gold.length) {
     const gPaid = gold.reduce((a, r) => a + r.paid, 0), gG = gold.reduce((a, r) => a + r.g, 0);
     const avg = gPaid / gG, sellG = now.g / OZT * cfg.sG / 100;
@@ -386,7 +418,8 @@ function normalize(arr) {
     const grams = Number(x.grams ?? (x.oz != null ? x.oz * OZT : NaN));
     if (!(grams > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) throw new Error(`Row ${n + 1}: needs a date (YYYY-MM-DD) and grams or oz.`);
     return {id: String(x.id || 'i' + n + Date.now().toString(36)), date: x.date, name: String(x.name || ''), metal, grams,
-      qty: parseInt(x.qty, 10) || 1, paid: x.gift ? 0 : Number(x.paid) || 0, order: String(x.order || ''), gift: !!x.gift};
+      qty: parseInt(x.qty, 10) || 1, paid: x.gift ? 0 : Number(x.paid) || 0, order: String(x.order || ''), gift: !!x.gift,
+      ...(x.kind === 'fund' ? {kind: 'fund', symbol: String(x.symbol || ''), units: Number(x.units) || 0, unitPrice: Number(x.unit_price ?? x.unitPrice) || 0, account: String(x.account || '')} : {})};
   });
 }
 function applyHoldings(txt, sig) {
