@@ -275,7 +275,21 @@ function priceOn(ser, date) {  // last close on or before date
   return ans || ser[0];
 }
 const isFund = it => it.kind === 'fund';
-const val = (it, p) => it.grams * it.qty / OZT * (it.metal === 'gold' ? p.g : p.s) * (isFund(it) ? 1 : sellPct(it.metal));
+// Funds: real daily closes from prices.json; between closes the last close is moved with gold in USD
+// (a CAD-hedged gold fund follows the USD gold price). Without fund data: estimate from gold in CAD.
+const fundData = sym => hist && hist.funds && hist.funds[sym];
+function onOrBefore(dates, vals, d) { let lo = 0, hi = dates.length - 1, a = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (dates[m] <= d) { a = m; lo = m + 1; } else hi = m - 1; } return a < 0 ? null : {d: dates[a], v: vals[a]}; }
+function fundUnit(it, d) {
+  const f = fundData(it.symbol); if (!f || !f.dates.length) return null;
+  if (d && d < today()) { const c = onOrBefore(f.dates, f.close, d); return c ? c.v : it.unitPrice; }
+  const last = {d: f.dates[f.dates.length - 1], v: f.close[f.close.length - 1]};
+  const ref = hist.fund_ref_gold_usd;   // spot gold (USD) when the last fund price was taken
+  return px && px.gu && ref ? last.v * px.gu / ref : last.v;
+}
+const val = (it, p) => {
+  if (isFund(it)) { const u = fundUnit(it, p.d); if (u != null) return it.units * u; return it.grams * it.qty / OZT * (it.metal === 'gold' ? p.g : p.s); }
+  return it.grams * it.qty / OZT * (it.metal === 'gold' ? p.g : p.s) * sellPct(it.metal);
+};
 
 const NAME = 'Ahmed';
 function greet() {
@@ -310,7 +324,7 @@ function render() {
   const now = px ? {g: px.g, s: px.s} : (ser.length ? ser[ser.length - 1] : null);
   const rows = items.map(it => {
     const g = it.grams * it.qty;
-    const worth = now ? val(it, now) : 0, buy = now ? g / OZT * (it.metal === 'gold' ? now.g : now.s) * (1 + (isFund(it) ? 0 : prem(it.metal, it.grams))) : 0;
+    const worth = now ? val(it, now) : 0, buy = !now ? 0 : isFund(it) ? worth : g / OZT * (it.metal === 'gold' ? now.g : now.s) * (1 + (isFund(it) ? 0 : prem(it.metal, it.grams)));
     const path = ser.filter(x => x.d >= it.date).map(x => ({d: x.d, v: val(it, x)}));
     const start = ser.length ? val(it, priceOn(ser, it.date)) : null;
     if (start != null && (!path.length || path[0].d > it.date)) path.unshift({d: it.date, v: start});
@@ -378,7 +392,8 @@ function render() {
         <div><span>Worth today</span><b>${now ? cad(r.worth) : '…'}</b></div>
         <div><span>Gain</span><b class="${cls}">${now ? sgn(r.gain) + cad(Math.abs(r.gain)) : '…'}</b></div>
       </div>
-      <div class="pg">≈ ${r.g.toFixed(2)} g of gold · about ${now ? cad(r.worth / r.units) : '…'} per unit today (estimated from the gold price)</div>
+      <div class="pg">${(() => { const f = fundData(r.symbol); if (!f) return `about ${now ? cad(r.worth / r.units) : '…'} a unit (estimated from the gold price)`;
+        const ld = f.dates[f.dates.length - 1]; return `${cad(r.worth / r.units)} a unit now · last close ${cad(f.close[f.close.length - 1])} (${esc(nice(ld))})${px && px.gu && ld < today() ? ', moved with gold since' : ''}`; })()}</div>
       ${r.path.length > 1 ? `<svg data-spark="${esc(r.id)}" aria-label="Value of this holding since ${esc(r.date)}"></svg>` : '<div class="pg">The chart starts after the first trading day.</div>'}
       <div class="foot"><span>${now ? `<span class="${cls}">${pct(gp)}</span> · high ${cad0(r.hi)} · low ${cad0(r.lo)}` : ''}</span></div>
     </article>`;
@@ -574,9 +589,9 @@ async function fetchPrices() {
   $('#stamp').textContent = 'Updating prices…';
   try {
     const get = async m => { const r = await fetch(`https://api.gold-api.com/price/${m}/CAD`, {cache: 'no-store'}); if (!r.ok) throw new Error(r.status); return r.json(); };
-    const [g, s] = await Promise.all([get('XAU'), get('XAG')]);
+    const [g, s, gu] = await Promise.all([get('XAU'), get('XAG'), fetch('https://api.gold-api.com/price/XAU', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null)]);
     if (!(g.price > 0 && s.price > 0)) throw new Error('bad data');
-    px = {g: g.price, s: s.price, at: g.updatedAt || new Date().toISOString()};
+    px = {g: g.price, s: s.price, gu: gu && gu.price > 0 ? gu.price : null, at: g.updatedAt || new Date().toISOString()};
     save(K.last, px); snaps[today()] = {g: px.g, s: px.s}; save(K.hist, snaps);
     $('#stamp').classList.add('live');
     $('#stamp').textContent = `Live · updated ${new Date(px.at).toLocaleString('en-CA', {dateStyle: 'medium', timeStyle: 'short'})} · refreshes every 10 minutes`;
