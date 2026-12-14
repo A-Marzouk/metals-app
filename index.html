@@ -67,6 +67,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .hero .gl{font-size:18px;font-weight:600}
 .hero .gl.up{color:#7ee2a8}.hero .gl.down{color:#ff9b8f}
 .hero .pd{font-size:14px;opacity:.85;margin-top:2px}
+.card .pend{font-size:12px;font-weight:600;color:var(--gold)}
 .card h3 .nm{font-weight:400;color:var(--mute);font-size:14px}
 .up{color:var(--up)}.down{color:var(--down)}
 .grid2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px}
@@ -359,7 +360,8 @@ function render() {
     const gp = r.gain / (r.paid || 1) * 100, cls = r.gain >= 0 ? 'up' : 'down';
     return `<article class="card fund">
       <h3>${esc(r.symbol || '')} <span class="nm">${esc(r.name)}</span></h3>
-      <div class="meta">Bought ${esc(nice(r.date))}${r.account ? ' · ' + esc(r.account) : ''} · ${esc(r.units)} units @ ${cad(r.unitPrice)}</div>
+      <div class="meta">${r.pending ? `Order placed · fills ${esc(nice(r.date))}` : `Bought ${esc(nice(r.date))}`}${r.account ? ' · ' + esc(r.account) : ''} · ${esc(r.units)} units @ ${cad(r.unitPrice)}</div>
+      ${r.pending ? '<div class="pend">Estimated from Friday’s close · price to confirm with the RBC fill</div>' : ''}
       <div class="nums">
         <div><span>Paid</span><b>${cad(r.paid)}</b></div>
         <div><span>Worth today</span><b>${now ? cad(r.worth) : '…'}</b></div>
@@ -512,7 +514,7 @@ function normalize(arr) {
     if (!(grams > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) throw new Error(`Row ${n + 1}: needs a date (YYYY-MM-DD) and grams or oz.`);
     return {id: String(x.id || 'i' + n + Date.now().toString(36)), date: x.date, name: String(x.name || ''), metal, grams,
       qty: parseInt(x.qty, 10) || 1, paid: x.gift ? 0 : Number(x.paid) || 0, order: String(x.order || ''), gift: !!x.gift,
-      ...(x.kind === 'fund' ? {kind: 'fund', symbol: String(x.symbol || ''), units: Number(x.units) || 0, unitPrice: Number(x.unit_price ?? x.unitPrice) || 0, account: String(x.account || '')} : {})};
+      ...(x.kind === 'fund' ? {kind: 'fund', symbol: String(x.symbol || ''), units: Number(x.units) || 0, unitPrice: Number(x.unit_price ?? x.unitPrice) || 0, account: String(x.account || ''), pending: !!x.pending} : {})};
   });
 }
 function applyHoldings(txt, sig) {
