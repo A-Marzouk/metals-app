@@ -116,6 +116,23 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .empty{padding:28px;background:var(--card);border-radius:12px;margin-top:20px}
 .err{color:var(--down);font-size:14px}
+.pcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.pcard{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:16px 16px 10px;font-variant-numeric:tabular-nums}
+.pcard::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,#9c6b0e,#f3d27a 35%,#fff3c4 50%,#e8ba48 65%,#9c6b0e)}
+.pcard.silver::before{background:linear-gradient(90deg,#6b7684,#dfe6ec 45%,#fff 50%,#b7c2cc 60%,#6b7684)}
+.pcard .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pcard .top span{font-size:13px;color:var(--mute)}
+.pcard .top b{font-size:24px;font-weight:600;display:block}
+.pcard .top em{font-style:normal;font-weight:600;font-size:15px}
+.pcard svg{width:100%;height:96px;display:block;margin-top:6px}
+.pcard .lo{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.intro .pcard{animation:rise .55s cubic-bezier(.2,.7,.2,1) both}
+.totop{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));z-index:20;
+ width:50px;height:50px;min-height:0;padding:0;border-radius:50%;border:none;display:grid;place-items:center;color:#3a2600;
+ background:radial-gradient(circle at 35% 30%,#fff6cf,#e8ba48 50%,#a8760f 100%);box-shadow:0 6px 18px rgba(0,0,0,.28);
+ opacity:0;transform:translateY(12px) scale(.9);transition:opacity .25s,transform .25s}
+.totop.show{opacity:1;transform:none}
+.totop:active{transform:scale(.94)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.intro .draw{stroke-dasharray:none;stroke-dashoffset:0}}
 </style>
 </head>
@@ -128,6 +145,9 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
 </div></header>
 <main>
  <section class="figs" id="figs"></section>
+
+ <h2>Prices, last month</h2>
+ <div class="pcards" id="pcards"></div>
 
  <div class="grid2">
   <section>
@@ -159,6 +179,7 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
  </div>
  <p class="note" id="assume"></p>
 </main>
+<button type="button" class="totop" id="toTop" aria-label="Back to top" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5l-7 7m7-7l7 7M12 5v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 
 <dialog id="dItem"><form class="f" id="fItem" method="dialog">
  <h2 id="dItemT" style="margin:0">Add a purchase</h2>
@@ -350,12 +371,38 @@ function render() {
     </article>`;
   }).join('');
   drawSparks(rows);
+  drawPrices(ser);
   overall = buildOverall(ser);
   drawChart();
   signals(rows, ser, T);
   $('#assume').textContent = `Worth = what a bank or dealer would pay: spot × ${cfg.sG}% for gold, × ${cfg.sS}% for silver. Buy again = spot + retail premium (gold ${cfg.p5}–${cfg.pO}%, silver ${cfg.pB}–${cfg.pC}%). Live prices: gold-api.com. History: ${hist ? esc(hist.source) + ', updated ' + esc(hist.updated.slice(0, 10)) : 'not loaded'}.`;
 }
 
+function drawPrices(ser) {
+  const c = new Date(); c.setDate(c.getDate() - 30); const from = ymd(c);
+  const pts = ser.filter(x => x.d >= from);
+  if (px && (!pts.length || pts[pts.length - 1].d < today())) pts.push({d: today(), g: px.g, s: px.s});
+  else if (px && pts.length) pts[pts.length - 1] = {...pts[pts.length - 1], g: px.g, s: px.s};
+  if (pts.length < 2) { $('#pcards').innerHTML = '<p class="note">Price history is loading.</p>'; return; }
+  $('#pcards').innerHTML = [['g', 'Gold', ''], ['s', 'Silver', 'silver']].map(([k, label, cls]) => {
+    const vs = pts.map(p => p[k]), first = vs[0], last = vs[vs.length - 1], ch = (last / first - 1) * 100;
+    const hi = Math.max(...vs), lo = Math.min(...vs), iHi = vs.indexOf(hi), iLo = vs.indexOf(lo);
+    const W = 320, H = 96, P = 6, pad = (hi - lo) * .1 || 1, a = lo - pad, z = hi + pad;
+    const X = i => P + (W - 2 * P) * i / (vs.length - 1), Y = v => P + (H - 2 * P) * (1 - (v - a) / (z - a));
+    const line = vs.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+    const col = ch >= 0 ? 'var(--up)' : 'var(--down)', gid = 'pg' + k;
+    return `<div class="pcard ${cls}">
+      <div class="top"><div><span>${label}, CAD per oz</span><b>${cad(last)}</b></div><em class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${pct(ch)} in a month</em></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${label} price over the last month">
+        <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".28"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+        <polygon points="${X(0)},${H} ${line} ${X(vs.length - 1)},${H}" fill="url(#${gid})"/>
+        <polyline class="draw" pathLength="1" points="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <circle cx="${X(iHi)}" cy="${Y(hi)}" r="3" fill="var(--ink)" opacity=".6"/><circle cx="${X(iLo)}" cy="${Y(lo)}" r="3" fill="var(--ink)" opacity=".6"/>
+      </svg>
+      <div class="lo"><span>${esc(nice(pts[0].d))}</span><span>high ${cad(hi)} · low ${cad(lo)}</span><span>today</span></div>
+    </div>`;
+  }).join('');
+}
 function drawSparks(rows) {
   for (const r of rows) {
     const svg = document.querySelector(`svg[data-spark="${CSS.escape(r.id)}"]`); if (!svg || r.path.length < 2) continue;
@@ -593,6 +640,10 @@ document.addEventListener('visibilitychange', tick);
 setInterval(tick, 60 * 1000);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+const toTop = $('#toTop'); toTop.hidden = false;
+const onScroll = () => toTop.classList.toggle('show', scrollY > 500);
+addEventListener('scroll', onScroll, {passive: true}); onScroll();
+toTop.onclick = () => scrollTo({top: 0, behavior: calm.matches ? 'auto' : 'smooth'});
 document.body.classList.add('intro');
 setTimeout(() => document.body.classList.remove('intro'), 2600);
 render();
