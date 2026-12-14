@@ -68,6 +68,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .hero .gl.up{color:#7ee2a8}.hero .gl.down{color:#ff9b8f}
 .hero .pd{font-size:14px;opacity:.85;margin-top:2px}
 .card .pend{font-size:12px;font-weight:600;color:var(--gold)}
+.nextbuy{margin:-4px 0 12px;font-size:14px;color:var(--mute)}.nextbuy b{color:var(--ink)}
+.nextbuy .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gold);margin-right:8px;vertical-align:1px}
 .card h3 .nm{font-weight:400;color:var(--mute);font-size:14px}
 .up{color:var(--up)}.down{color:var(--down)}
 .grid2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px}
@@ -174,6 +176,7 @@ textarea{min-height:160px;font-family:ui-monospace,monospace;font-size:13px}
  </div>
  <div class="cards" id="cards"></div>
  <h2 id="fundsH" hidden>Stocks &amp; funds</h2>
+ <p class="nextbuy" id="nextBuy" hidden></p>
  <div class="cards" id="funds"></div>
  <div class="empty" id="empty" hidden>
   <b>No purchases yet.</b> Add one, or put a <b>holdings.json</b> file next to the app.
@@ -245,6 +248,7 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-$
 const today = () => ymd(new Date());
 const nice = s => new Date(s + 'T12:00').toLocaleDateString('en-CA', {month: 'short', day: 'numeric', year: 'numeric'});
 
+let plan = load('pm.plan.v1', null);
 let items = load(K.items, []);
 let cfg = {...DEF, ...load(K.cfg, {})};
 let snaps = load(K.hist, {});       // days the app recorded live prices: {date:{g,s}}
@@ -355,6 +359,13 @@ function render() {
     </article>`;
   }).join('');
   const funds = sorted.filter(isFund);
+  if (plan && plan.first) {
+    const t0 = new Date(plan.first + 'T12:00'), t = new Date(today() + 'T12:00'), every = plan.every_days || 14;
+    const k = Math.max(0, Math.ceil((t - t0) / 864e5 / every)); const nx = new Date(t0); nx.setDate(nx.getDate() + k * every);
+    const isToday = ymd(nx) === today();
+    $('#nextBuy').hidden = false;
+    $('#nextBuy').innerHTML = `<span class="dot"></span>${isToday ? '<b>Payday today</b>' : `Next ${esc(plan.symbol || '')} buy: <b>${esc(nx.toLocaleDateString('en-CA', {weekday: 'short', month: 'short', day: 'numeric'}))}</b>`} · every ${every} days${plan.budget ? ` · about ${cad0(plan.budget)}` : ''} · Telegram reminds you`;
+  }
   $('#fundsH').hidden = !funds.length;
   $('#funds').innerHTML = funds.map(r => {
     const gp = r.gain / (r.paid || 1) * 100, cls = r.gain >= 0 ? 'up' : 'down';
@@ -521,6 +532,7 @@ function applyHoldings(txt, sig) {
   const d = JSON.parse(txt), arr = Array.isArray(d) ? d : d.items;
   if (!Array.isArray(arr) || !arr.length) return;
   items = normalize(arr); save(K.items, items); save(K.src, sig); save(K.edited, false);
+  plan = (!Array.isArray(d) && d.buy_plan) || null; save('pm.plan.v1', plan);
 }
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function decrypt(e, pass) {
